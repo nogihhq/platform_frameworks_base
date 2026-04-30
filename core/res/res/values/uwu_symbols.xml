@@ -123,4 +123,34 @@
 
    <!-- Defines the actions shown in advanced reboot submenu -->
    <java-symbol type="array" name="config_restartActionsList" />
+
+<java-symbol type="id" name="app_jump_title" />
+    <java-symbol type="id" name="app_jump_message" />
+    <java-symbol type="id" name="app_jump_source_icon" />
+    <java-symbol type="id" name="app_jump_target_icon" />
+    <java-symbol type="id" name="app_jump_source_label" />
+    <java-symbol type="id" name="app_jump_target_label" />
+    <java-symbol type="id" name="app_jump_button_group" />
+    <java-symbol type="id" name="app_jump_allow_button" />
+    <java-symbol type="id" name="app_jump_deny_button" />
+    <java-symbol type="id" name="app_jump_allow_once_button" />
+    <java-symbol type="id" name="app_jump_ok_button" />
+    <java-symbol type="id" name="app_jump_remember_choice" />
+    <java-symbol type="id" name="app_jump_footer" />
+    <java-symbol type="string" name="app_jump_prompt_title" />
+    <java-symbol type="string" name="app_jump_prompt_message" />
+    <java-symbol type="string" name="app_jump_allow" />
+    <java-symbol type="string" name="app_jump_deny" />
+    <java-symbol type="string" name="app_jump_allow_once" />
+    <java-symbol type="string" name="app_jump_blocked_title" />
+    <java-symbol type="string" name="app_jump_blocked_message" />
+    <java-symbol type="string" name="app_jump_remember_choice" />
+    <java-symbol type="string" name="app_jump_footer_message" />
+    <java-symbol type="layout" name="app_jump_prompt_dialog" />
+    <java-symbol type="drawable" name="app_jump_action_background_single" />
+    <java-symbol type="drawable" name="app_jump_action_background_top" />
+    <java-symbol type="drawable" name="app_jump_action_background_middle" />
+    <java-symbol type="drawable" name="app_jump_action_background_bottom" />
+    <java-symbol type="dimen" name="app_jump_action_button_margin_top" />
+    <java-symbol type="dimen" name="app_jump_action_button_margin_bottom" />
 </resources>
