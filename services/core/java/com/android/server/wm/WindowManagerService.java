@@ -872,9 +872,9 @@ public class WindowManagerService extends IWindowManager.Stub
                 Settings.Global.MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH);
         private final Uri mDevelopmentOverrideDesktopExperienceUri = Settings.Global.getUriFor(
                 Settings.Global.DEVELOPMENT_OVERRIDE_DESKTOP_EXPERIENCE_FEATURES);
-        private final Uri mUwuExternalDesktopEnabledUri = Settings.Secure.getUriFor(
+        private final Uri mUwUExternalDesktopEnabledUri = Settings.Secure.getUriFor(
                 Settings.Secure.UWU_EXTERNAL_DESKTOP_ENABLED);
-        private final Uri mUwuExternalDesktopAllowScrcpyUri = Settings.Secure.getUriFor(
+        private final Uri mUwUExternalDesktopAllowScrcpyUri = Settings.Secure.getUriFor(
                 Settings.Secure.UWU_EXTERNAL_DESKTOP_ALLOW_SCRCPY_VIRTUAL_DISPLAY);
 
         public SettingsObserver() {
@@ -918,9 +918,9 @@ public class WindowManagerService extends IWindowManager.Stub
                     UserHandle.USER_ALL);
             resolver.registerContentObserver(mDevelopmentOverrideDesktopExperienceUri, false, this,
                     UserHandle.USER_ALL);
-            resolver.registerContentObserver(mUwuExternalDesktopEnabledUri, false, this,
+            resolver.registerContentObserver(mUwUExternalDesktopEnabledUri, false, this,
                     UserHandle.USER_ALL);
-            resolver.registerContentObserver(mUwuExternalDesktopAllowScrcpyUri, false, this,
+            resolver.registerContentObserver(mUwUExternalDesktopAllowScrcpyUri, false, this,
                     UserHandle.USER_ALL);
         }
 
@@ -985,8 +985,8 @@ public class WindowManagerService extends IWindowManager.Stub
                 return;
             }
 
-            if (mUwuExternalDesktopEnabledUri.equals(uri)
-                    || mUwuExternalDesktopAllowScrcpyUri.equals(uri)) {
+            if (mUwUExternalDesktopEnabledUri.equals(uri)
+                    || mUwUExternalDesktopAllowScrcpyUri.equals(uri)) {
                 updateFreeformWindowManagement();
                 synchronized (mGlobalLock) {
                     mRoot.onSettingsRetrieved();

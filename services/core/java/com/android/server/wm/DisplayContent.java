@@ -2720,7 +2720,10 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         mDisplayInfo.rotation = rotation;
         mDisplayInfo.logicalWidth = dw;
         mDisplayInfo.logicalHeight = dh;
-        mDisplayInfo.logicalDensityDpi = mBaseDisplayDensity;
+        mDisplayInfo.logicalDensityDpi = isUwUScrcpyDesktopDisplay()
+                ? DesktopModeHelper.getProjectedDesktopDensity(
+                        dw, dh, mBaseDisplayDensity)
+                : mBaseDisplayDensity;
         mDisplayInfo.physicalXDpi = mBaseDisplayPhysicalXDpi;
         mDisplayInfo.physicalYDpi = mBaseDisplayPhysicalYDpi;
         mDisplayInfo.appWidth = dw;
@@ -6139,7 +6142,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             // This display is configured to show system decorations.
             return true;
         }
-        if (isUwuExternalDesktopDisplay()) {
+        if (isUwUExternalDesktopDisplay()) {
             return true;
         }
         if (!DesktopExperienceFlags.ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT.isTrue()
@@ -6184,17 +6187,16 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         if (!isWindowingModeSupported(WINDOWING_MODE_FREEFORM)) {
             return false;
         }
-        return isDefaultDisplay || allowContentModeSwitch() || isUwuExternalDesktopDisplay();
+        return isDefaultDisplay || allowContentModeSwitch() || isUwUExternalDesktopDisplay();
     }
 
-    boolean isUwuExternalDesktopDisplay() {
+    boolean isUwUExternalDesktopDisplay() {
         if (!DesktopModeHelper.isExternalDesktopModeEnabled(mWmService.mContext)
                 || isDefaultDisplay || isPrivate() || !isTrusted()) {
             return false;
         }
         final int type = mDisplay.getType();
-        final boolean isScrcpyVirtualDisplay = type == Display.TYPE_VIRTUAL
-                && mDisplay.getName().toLowerCase(Locale.ROOT).contains("scrcpy");
+        final boolean isScrcpyVirtualDisplay = isScrcpyVirtualDisplay();
         if (isScrcpyVirtualDisplay
                 && !DesktopModeHelper.isScrcpyVirtualDisplayAllowed(mWmService.mContext)) {
             return false;
@@ -6207,6 +6209,20 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                         && ((mDisplay.getFlags() & FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS) != 0
                                 || (mDisplay.getFlags() & Display.FLAG_PRESENTATION) != 0
                                 || isScrcpyVirtualDisplay));
+    }
+
+    boolean isUwUScrcpyDesktopDisplay() {
+        return DesktopModeHelper.isExternalDesktopModeEnabled(mWmService.mContext)
+                && DesktopModeHelper.isScrcpyVirtualDisplayAllowed(mWmService.mContext)
+                && !isDefaultDisplay
+                && !isPrivate()
+                && isTrusted()
+                && isScrcpyVirtualDisplay();
+    }
+
+    private boolean isScrcpyVirtualDisplay() {
+        return mDisplay.getType() == Display.TYPE_VIRTUAL
+                && mDisplay.getName().toLowerCase(Locale.ROOT).contains("scrcpy");
     }
 
     /**

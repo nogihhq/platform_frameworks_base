@@ -159,7 +159,7 @@ class DisplayWindowSettings {
         final boolean forceFreeForm = mService.mAtmService.mSupportsFreeformWindowManagement
                 && ((mService.mIsPc && !Flags.disableDisplayForceFreeformOnPc())
                 || dc.isPublicSecondaryDisplayWithDesktopModeForceEnabled()
-                || dc.isUwuExternalDesktopDisplay());
+                || dc.isUwUExternalDesktopDisplay());
         if (forceFreeForm) {
             return WindowConfiguration.WINDOWING_MODE_FREEFORM;
         }

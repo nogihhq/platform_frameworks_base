@@ -112,7 +112,7 @@ constructor(
             secureSettings
                 .observerFlow(Settings.Secure.UWU_EXTERNAL_DESKTOP_ENABLED)
                 .onStart { emit(Unit) }
-                .map { isUwuExternalDesktopEnabled() }
+                .map { isUwUExternalDesktopEnabled() }
 
         // Listen for display disconnect events and send an a11y event when necessary
         disconnectFlow
@@ -360,7 +360,7 @@ constructor(
         }
     }
 
-    private fun isUwuExternalDesktopEnabled() =
+    private fun isUwUExternalDesktopEnabled() =
         secureSettings.getInt(Settings.Secure.UWU_EXTERNAL_DESKTOP_ENABLED, 0) != 0
 
     private fun dismissDialog() {
