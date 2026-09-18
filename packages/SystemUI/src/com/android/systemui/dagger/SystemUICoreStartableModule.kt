@@ -63,6 +63,7 @@ import dagger.Binds
 import dagger.Module
 import dagger.multibindings.ClassKey
 import dagger.multibindings.IntoMap
+import org.uwuaosp.systemui.lyric.LyricDebugStartable
 
 /**
  * DEPRECATED: DO NOT ADD THINGS TO THIS FILE. b/427499553
@@ -88,6 +89,12 @@ abstract class SystemUICoreStartableModule {
     @IntoMap
     @ClassKey(ClipboardListener::class)
     abstract fun bindClipboardListener(sysui: ClipboardListener): CoreStartable
+
+    /** Inject into the manual status bar lyric debug command. */
+    @Binds
+    @IntoMap
+    @ClassKey(LyricDebugStartable::class)
+    abstract fun bindLyricDebugStartable(startable: LyricDebugStartable): CoreStartable
 
     /** Inject into GlobalActionsComponent. */
     @Binds
