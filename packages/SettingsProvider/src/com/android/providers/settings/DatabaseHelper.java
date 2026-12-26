@@ -2541,6 +2541,13 @@ class DatabaseHelper extends SQLiteOpenHelper {
     }
 
     private String getDefaultDeviceName() {
+        // Compile-time opt-in via USE_XIAOMI_MARKETNAME_IN_DEVICE_DEFAULT_NAME
+        if (SystemProperties.getBoolean("ro.uwu.use_marketname_in_device_default_name", false)) {
+            String marketName = SystemProperties.get("ro.product.marketname", "");
+            if (!TextUtils.isEmpty(marketName)) {
+                return marketName;
+            }
+        }
         return mContext.getResources().getString(R.string.def_device_name_simple, Build.MODEL);
     }
 
