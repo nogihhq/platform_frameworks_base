@@ -148,6 +148,8 @@ import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.database.ContentObserver;
+import android.graphics.Point;
+import android.graphics.PointF;
 import android.graphics.Rect;
 import android.hardware.SensorPrivacyManager;
 import android.hardware.display.BrightnessInfo;
@@ -238,6 +240,7 @@ import com.android.internal.policy.IKeyguardDismissCallback;
 import com.android.internal.policy.IKeyguardService;
 import com.android.internal.policy.IShortcutService;
 import com.android.internal.policy.KeyInterceptionInfo;
+import com.android.internal.policy.MomentArcGestureConfig;
 import com.android.internal.policy.PhoneWindow;
 import com.android.internal.statusbar.IStatusBarService;
 import com.android.internal.util.NamedLock;
@@ -406,6 +409,62 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     public static final String EXTRA_TRIGGER_HUB = "extra_trigger_hub";
 
     private static final int POWER_BUTTON_SUPPRESSION_DELAY_DEFAULT_MILLIS = 800;
+
+    private static final float MOMENT_ARC_TRIGGER_DISTANCE_DP = 30f;
+    private static final float MOMENT_ARC_TRIGGER_MAX_ANGLE_RAD =
+            (float) Math.toRadians(80);
+    private static final long MOMENT_ARC_MAX_DURATION_MS = 10_000L;
+    private static final String ACTION_SHOW_MOMENT_ARC =
+            "com.android.systemui.action.SHOW_MOMENT_ARC";
+    private static final String ACTION_UPDATE_MOMENT_ARC_TOUCH =
+            "com.android.systemui.action.UPDATE_MOMENT_ARC_TOUCH";
+    private static final String SYSTEMUI_PACKAGE = "com.android.systemui";
+
+    private final PointF mMomentArcGestureStart = new PointF();
+    private boolean mTrackingMomentArcGesture;
+    private boolean mMomentArcGestureTriggered;
+    private boolean mMomentArcGestureCancelPending;
+    private volatile boolean mMomentEnabled;
+    private volatile boolean mMomentArcGestureEnabled;
+    // Publish complete geometry at once. A pointer stream keeps the snapshot from ACTION_DOWN.
+    private volatile MomentArcGestureParams mMomentArcGestureParams;
+    private MomentArcGestureParams mMomentArcGestureStartParams;
+
+    private static final class MomentArcGestureParams {
+        final int displayWidth;
+        final int displayHeight;
+        final float widthPx;
+        final float heightPx;
+        final float triggerDistancePx;
+
+        MomentArcGestureParams(int displayWidth, int displayHeight, float widthPx, float heightPx,
+                float triggerDistancePx) {
+            this.displayWidth = displayWidth;
+            this.displayHeight = displayHeight;
+            this.widthPx = widthPx;
+            this.heightPx = heightPx;
+            this.triggerDistancePx = triggerDistancePx;
+        }
+    }
+
+    private final Runnable mMomentArcTimeout = new Runnable() {
+        @Override
+        public void run() {
+            if (!mTrackingMomentArcGesture && !mMomentArcGestureTriggered) {
+                return;
+            }
+            if (mMomentArcGestureTriggered) {
+                updateMomentArcTouch(mMomentArcGestureStart.x, mMomentArcGestureStart.y,
+                        false, true);
+            }
+            mTrackingMomentArcGesture = false;
+            mMomentArcGestureTriggered = false;
+            mMomentArcGestureCancelPending = true;
+        }
+    };
+
+    private static final String ACTION_TORCH_OFF =
+            "com.android.server.policy.PhoneWindowManager.ACTION_TORCH_OFF";
 
     /**
      * Keyguard stuff
@@ -945,6 +1004,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
             resolver.registerContentObserver(Settings.System.getUriFor(
                     Settings.System.ALERT_SLIDER_ORDER), false, this,
                     UserHandle.USER_ALL);
+            resolver.registerContentObserver(Settings.Secure.getUriFor(
+                    Settings.Secure.MOMENT_ENABLED), false, this,
+                    UserHandle.USER_ALL);
+            resolver.registerContentObserver(Settings.Secure.getUriFor(
+                    Settings.Secure.MOMENT_ARC_GESTURE_ENABLED), false, this,
+                    UserHandle.USER_ALL);
+            resolver.registerContentObserver(Settings.Secure.getUriFor(
+                    Settings.Secure.MOMENT_ARC_GESTURE_WIDTH), false, this,
+                    UserHandle.USER_ALL);
+            resolver.registerContentObserver(Settings.Secure.getUriFor(
+                    Settings.Secure.MOMENT_ARC_GESTURE_HEIGHT), false, this,
+                    UserHandle.USER_ALL);
             resolver.registerContentObserver(Settings.System.getUriFor(
                     Settings.System.LOCKSCREEN_ENABLE_POWER_MENU), true, this,
                     UserHandle.USER_ALL);
@@ -1008,6 +1079,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         @Override
         public void onShowingChanged() {
             mWindowManagerFuncs.onKeyguardShowingAndNotOccludedChanged();
+            if (isKeyguardShowingAndNotOccluded()) {
+                mHandler.post(PhoneWindowManager.this::cancelMomentArcGesture);
+            }
         }
 
         @Override
@@ -3059,6 +3133,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         if (mPackageManager.hasSystemFeature(FEATURE_PICTURE_IN_PICTURE)) {
             mShortPressOnWindowBehavior = SHORT_PRESS_WINDOW_PICTURE_IN_PICTURE;
         }
+        updateMomentArcGestureParams();
     }
 
     /**
@@ -3092,6 +3167,11 @@ public class PhoneWindowManager implements WindowManagerPolicy {
             mSystemNavigationKeysEnabled = Settings.Secure.getIntForUser(resolver,
                     Settings.Secure.SYSTEM_NAVIGATION_KEYS_ENABLED,
                     0, UserHandle.USER_CURRENT) == 1;
+            mMomentEnabled = Settings.Secure.getIntForUser(resolver,
+                    Settings.Secure.MOMENT_ENABLED, 0, UserHandle.USER_CURRENT) != 0;
+            mMomentArcGestureEnabled = Settings.Secure.getIntForUser(resolver,
+                    Settings.Secure.MOMENT_ARC_GESTURE_ENABLED, 1,
+                    UserHandle.USER_CURRENT) != 0;
             mRingerToggleChord = Settings.Secure.getIntForUser(resolver,
                     Settings.Secure.VOLUME_HUSH_GESTURE, VOLUME_HUSH_OFF,
                     UserHandle.USER_CURRENT);
@@ -3207,6 +3287,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                 updateKidsModeSettings = true;
             }
         }
+        updateMomentArcGestureParams();
         if (updateKidsModeSettings) {
             updateKidsModeSettings(kidsModeEnabled);
         }
@@ -5669,6 +5750,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
             return;
         }
 
+        cancelMomentArcGesture();
+
         if (DEBUG_WAKEUP) {
             Slog.i(TAG, "Started going to sleep... (groupId=" + displayGroupId + " why="
                     + WindowManagerPolicyConstants.offReasonToString(
@@ -6178,10 +6261,207 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         mKeyguardDelegate.bindService(mContext, mHandler);
     }
 
+    private void cancelMomentArcGesture() {
+        if (!mTrackingMomentArcGesture && !mMomentArcGestureTriggered) {
+            return;
+        }
+        if (mMomentArcGestureTriggered) {
+            updateMomentArcTouch(mMomentArcGestureStart.x, mMomentArcGestureStart.y,
+                    false, true);
+        }
+        mHandler.removeCallbacks(mMomentArcTimeout);
+        mTrackingMomentArcGesture = false;
+        mMomentArcGestureTriggered = false;
+        mMomentArcGestureCancelPending = true;
+    }
+
     @Override
     public void onSystemUiStarted() {
         bindKeyguard();
     }
+
+    @Override
+    public int interceptMotionBeforeQueueing(MotionEvent event) {
+        if (event.getDisplayId() != Display.DEFAULT_DISPLAY) {
+            return SYSTEM_GESTURE_NONE;
+        }
+        if (mMomentArcGestureCancelPending) {
+            mMomentArcGestureCancelPending = false;
+            return SYSTEM_GESTURE_CANCELED;
+        }
+        if (!mMomentEnabled || !mMomentArcGestureEnabled
+                || isKeyguardShowingAndNotOccluded()) {
+            if (mTrackingMomentArcGesture || mMomentArcGestureTriggered) {
+                if (mMomentArcGestureTriggered) {
+                    updateMomentArcTouch(mMomentArcGestureStart.x, mMomentArcGestureStart.y,
+                            false, true);
+                }
+                mHandler.removeCallbacks(mMomentArcTimeout);
+                mTrackingMomentArcGesture = false;
+                mMomentArcGestureTriggered = false;
+                return SYSTEM_GESTURE_CANCELED;
+            }
+            return SYSTEM_GESTURE_NONE;
+        }
+        final int action = event.getActionMasked();
+        final float x = event.getRawX();
+        final float y = event.getRawY();
+
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+                if (mMomentArcGestureTriggered) {
+                    updateMomentArcTouch(x, y, false, true);
+                    mHandler.removeCallbacks(mMomentArcTimeout);
+                    mMomentArcGestureTriggered = false;
+                    mTrackingMomentArcGesture = false;
+                    return SYSTEM_GESTURE_CANCELED;
+                }
+                mTrackingMomentArcGesture = false;
+                mMomentArcGestureTriggered = false;
+                final MomentArcGestureParams params = mMomentArcGestureParams;
+                if (params == null) break;
+                final boolean inBottomCorner =
+                        x >= 0 && x < params.displayWidth && y >= 0 && y < params.displayHeight
+                                && y > params.displayHeight - params.heightPx
+                                && (x < params.widthPx
+                                || x > params.displayWidth - params.widthPx);
+                if (inBottomCorner) {
+                    mMomentArcGestureStartParams = params;
+                    mTrackingMomentArcGesture = true;
+                    mMomentArcGestureStart.set(x, y);
+                    return SYSTEM_GESTURE_DOWN;
+                }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (mTrackingMomentArcGesture || mMomentArcGestureTriggered) {
+                    if (!mMomentArcGestureTriggered) {
+                        final float dx = x - mMomentArcGestureStart.x;
+                        final float dy = y - mMomentArcGestureStart.y;
+                        final MomentArcGestureParams startParams = mMomentArcGestureStartParams;
+                        if (Math.hypot(dx, dy) > startParams.triggerDistancePx) {
+                            final float angle = (float) Math.atan2(Math.abs(dy), Math.abs(dx));
+                            final boolean fromLeft = mMomentArcGestureStart.x
+                                    < startParams.widthPx && dx > 0;
+                            final boolean fromRight = mMomentArcGestureStart.x
+                                    > startParams.displayWidth - startParams.widthPx && dx < 0;
+                            if (dy < 0 && angle < MOMENT_ARC_TRIGGER_MAX_ANGLE_RAD
+                                    && (fromLeft || fromRight)) {
+                                showMomentArc(fromLeft, mMomentArcGestureStart.x,
+                                        mMomentArcGestureStart.y);
+                                mMomentArcGestureTriggered = true;
+                                mTrackingMomentArcGesture = false;
+                                mHandler.postDelayed(mMomentArcTimeout,
+                                        MOMENT_ARC_MAX_DURATION_MS);
+                            } else {
+                                mTrackingMomentArcGesture = false;
+                                return SYSTEM_GESTURE_RESET;
+                            }
+                        }
+                    }
+                    if (mMomentArcGestureTriggered) {
+                        updateMomentArcTouch(x, y, false, false);
+                        return SYSTEM_GESTURE_MOVE_TRIGGERED;
+                    }
+                    return SYSTEM_GESTURE_MOVE;
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+                if (mMomentArcGestureTriggered) {
+                    mHandler.removeCallbacks(mMomentArcTimeout);
+                    updateMomentArcTouch(x, y, true, false);
+                    mMomentArcGestureTriggered = false;
+                    return SYSTEM_GESTURE_RESET;
+                }
+                if (mTrackingMomentArcGesture) {
+                    mHandler.removeCallbacks(mMomentArcTimeout);
+                    mTrackingMomentArcGesture = false;
+                    return SYSTEM_GESTURE_RESET;
+                }
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                if (mMomentArcGestureTriggered) {
+                    mHandler.removeCallbacks(mMomentArcTimeout);
+                    updateMomentArcTouch(x, y, false, true);
+                    mMomentArcGestureTriggered = false;
+                    return SYSTEM_GESTURE_CANCELED;
+                }
+                if (mTrackingMomentArcGesture) {
+                    mHandler.removeCallbacks(mMomentArcTimeout);
+                    mTrackingMomentArcGesture = false;
+                    return SYSTEM_GESTURE_CANCELED;
+                }
+                break;
+        }
+        return SYSTEM_GESTURE_NONE;
+    }
+
+    private void showMomentArc(boolean fromLeft, float touchX, float touchY) {
+        final Intent intent = new Intent(ACTION_SHOW_MOMENT_ARC)
+                .setPackage(SYSTEMUI_PACKAGE)
+                .putExtra("is_left", fromLeft)
+                .putExtra("touch_x", touchX)
+                .putExtra("touch_y", touchY)
+                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY
+                        | Intent.FLAG_RECEIVER_FOREGROUND);
+        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
+    }
+
+    private void updateMomentArcTouch(float touchX, float touchY, boolean isUp,
+            boolean isCancelled) {
+        final Intent intent = new Intent(ACTION_UPDATE_MOMENT_ARC_TOUCH)
+                .setPackage(SYSTEMUI_PACKAGE)
+                .putExtra("touch_x", touchX)
+                .putExtra("touch_y", touchY)
+                .putExtra("is_up", isUp)
+                .putExtra("is_cancelled", isCancelled)
+                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY
+                        | Intent.FLAG_RECEIVER_FOREGROUND);
+        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
+    }
+
+    private void updateMomentArcGestureParams() {
+        if (mDisplayManager == null) return;
+        final Display display = mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY);
+        if (display == null) return;
+        final Point size = new Point();
+        display.getRealSize(size);
+        if (size.x <= 0 || size.y <= 0) return;
+        final float density = mContext.getResources().getDisplayMetrics().density;
+        final float widthPx = Math.min(
+                MomentArcGestureConfig.getWidthDp(mContext, mCurrentUserId) * density,
+                (size.x - 1) / 2f);
+        final float heightPx = Math.min(
+                MomentArcGestureConfig.getHeightDp(mContext, mCurrentUserId) * density,
+                size.y / 4f);
+        mMomentArcGestureParams = new MomentArcGestureParams(size.x, size.y, widthPx, heightPx,
+                MOMENT_ARC_TRIGGER_DISTANCE_DP * density);
+    }
+
+    private final DisplayManager.DisplayListener mMomentArcDisplayListener =
+            new DisplayManager.DisplayListener() {
+                @Override
+                public void onDisplayAdded(int displayId) {}
+
+                @Override
+                public void onDisplayRemoved(int displayId) {}
+
+                @Override
+                public void onDisplayChanged(int displayId) {
+                    if (displayId == Display.DEFAULT_DISPLAY) {
+                        if (mTrackingMomentArcGesture || mMomentArcGestureTriggered) {
+                            if (mMomentArcGestureTriggered) {
+                                updateMomentArcTouch(mMomentArcGestureStart.x,
+                                        mMomentArcGestureStart.y, false, true);
+                            }
+                            mHandler.removeCallbacks(mMomentArcTimeout);
+                            mMomentArcGestureCancelPending = true;
+                        }
+                        updateMomentArcGestureParams();
+                        mTrackingMomentArcGesture = false;
+                        mMomentArcGestureTriggered = false;
+                    }
+                }
+            };
 
     /** {@inheritDoc} */
     @Override
@@ -6189,6 +6469,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         // In normal flow, systemReady is called before other system services are ready.
         // So it is better not to bind keyguard here.
         mKeyguardDelegate.onSystemReady();
+
+        updateMomentArcGestureParams();
+        mDisplayManager.registerDisplayListener(mMomentArcDisplayListener, mHandler);
 
         mVrManagerInternal = LocalServices.getService(VrManagerInternal.class);
         if (mVrManagerInternal != null) {
@@ -6696,6 +6979,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     @Override
     public void setCurrentUserLw(int newUserId) {
         mCurrentUserId = newUserId;
+        mHandler.post(() -> {
+            cancelMomentArcGesture();
+            updateMomentArcGestureParams();
+        });
         mKeyguardDelegate.setCurrentUser(newUserId);
         StatusBarManagerInternal statusBar = getStatusBarManagerInternal();
         if (statusBar != null) {
