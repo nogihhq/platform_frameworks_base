@@ -1736,6 +1736,9 @@ public final class BatteryService extends SystemService {
                 pw.println("  Capacity level: " + mHealthInfo.batteryCapacityLevel);
                 pw.println("  Maximum capacity: " + mHealthInfo.batteryFullChargeUah);
                 pw.println("  Design capacity: " + mHealthInfo.batteryFullChargeDesignCapacityUah);
+                pw.println("  OEM fast charging: " + mOemFastCharging);
+                pw.println("  OEM charging tier: " + mOemChargingTier);
+                pw.println("  OEM charging label: " + mOemChargingLabel);
             } else {
                 Shell shell = new Shell();
                 shell.exec(mBinderService, null, fd, null, args, null, new ResultReceiver(null));
