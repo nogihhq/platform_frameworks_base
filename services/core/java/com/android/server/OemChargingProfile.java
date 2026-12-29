@@ -65,8 +65,10 @@ final class OemChargingProfile {
     }
 
     private final Context mContext;
+    private final boolean mUseResources;
     private final List<Tier> mTiers = new ArrayList<>();
     private final Map<String, String> mSources = new HashMap<>();
+    private boolean mLoggedLoad;
 
     OemChargingProfile(Context context) {
         this(context, null);
@@ -75,16 +77,34 @@ final class OemChargingProfile {
     /** Parses an inline XML config for tests; {@code null} reads the raw resource. */
     OemChargingProfile(Context context, String config) {
         mContext = context;
-        loadSources();
-        if (config == null) {
-            try {
-                parse(mContext.getResources().openRawResource(
-                        com.android.internal.R.raw.oem_charge));
-            } catch (Resources.NotFoundException e) {
-                return;
-            }
+        mUseResources = (config == null);
+        if (mUseResources) {
+            reload();
         } else {
             parse(new ByteArrayInputStream(config.getBytes(StandardCharsets.UTF_8)));
+        }
+    }
+
+    /** Reloads the device profile from resources, picking up RRO changes. */
+    void reload() {
+        if (!mUseResources) {
+            return;
+        }
+        final int oldTiers = mTiers.size();
+        final int oldSources = mSources.size();
+        mTiers.clear();
+        mSources.clear();
+        loadSources();
+        try (InputStream is = mContext.getResources().openRawResource(
+                com.android.internal.R.raw.oem_charge)) {
+            parse(is);
+        } catch (Resources.NotFoundException e) {
+            // No device profile; keep AOSP behavior.
+        }
+        if (!mLoggedLoad || mTiers.size() != oldTiers || mSources.size() != oldSources) {
+            mLoggedLoad = true;
+            Slog.i(TAG, "Loaded " + mTiers.size() + " charging tiers and "
+                    + mSources.size() + " sources");
         }
     }
 
@@ -99,6 +119,9 @@ final class OemChargingProfile {
     }
 
     Result evaluate(HealthInfo info) {
+        // Static RROs may not be applied when BatteryService is constructed; re-read
+        // resources on each evaluation so device overlays take effect once available.
+        reload();
         for (int i = 0; i < mTiers.size(); i++) {
             Tier t = mTiers.get(i);
             boolean hit = true;

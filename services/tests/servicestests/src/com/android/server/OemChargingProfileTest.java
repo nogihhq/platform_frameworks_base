@@ -30,6 +30,9 @@ import androidx.test.filters.SmallTest;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+
 /** Boundary tests for the XML {@code oem_charge.conf} parser. */
 @SmallTest
 @RunWith(AndroidTestingRunner.class)
@@ -189,6 +192,33 @@ public class OemChargingProfileTest {
                 + "    <condition source=\"@max_charging_uw\" operator=\"greater_than\"\n";
         assertThat(profile(conf, null, null)
                 .evaluate(health(5000000, 9000000))).isNull();
+    }
+
+    @Test
+    public void resourceReloadPicksUpOverlay() {
+        Context context = mock(Context.class);
+        Resources res = mock(Resources.class);
+        when(context.getResources()).thenReturn(res);
+        when(res.getStringArray(com.android.internal.R.array.oem_charge_sources))
+                .thenReturn(new String[] {"mv=@max_charging_mv"});
+        when(res.getStringArray(com.android.internal.R.array.oem_charge_display))
+                .thenReturn(new String[] {"SLOW=\u6b63\u5728\u5145\u7535"});
+        String empty = "<oem-charge />\n";
+        String overlay = "<oem-charge>\n"
+                + "  <tier name=\"SLOW\" fast=\"false\">\n"
+                + "    <condition source=\"mv\" operator=\"equal_to\" value=\"5000\" />\n"
+                + "  </tier>\n"
+                + "</oem-charge>\n";
+        when(res.openRawResource(com.android.internal.R.raw.oem_charge))
+                .thenReturn(new ByteArrayInputStream(empty.getBytes(StandardCharsets.UTF_8)),
+                        new ByteArrayInputStream(overlay.getBytes(StandardCharsets.UTF_8)));
+        OemChargingProfile p = new OemChargingProfile(context);
+        assertThat(p.evaluate(health(1000000, 5000000))).isNull();
+        OemChargingProfile.Result r = p.evaluate(health(1000000, 5000000));
+        assertThat(r).isNotNull();
+        assertThat(r.tier).isEqualTo(1);
+        assertThat(r.label).isEqualTo("\u6b63\u5728\u5145\u7535");
+        assertThat(r.fast).isFalse();
     }
 
     @Test
